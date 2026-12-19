@@ -1,12 +1,12 @@
-# pi-run
+# PiRun
 
 [![npm](https://img.shields.io/npm/v/pi-run-skill)](https://www.npmjs.com/package/pi-run-skill)
-[![release](https://img.shields.io/github/v/release/KamalAraf/pi-run)](https://github.com/KamalAraf/pi-run/releases/latest)
+[![release](https://img.shields.io/github/v/release/KamalAraf/PiRun)](https://github.com/KamalAraf/PiRun/releases/latest)
 [![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
 **Run what your AI coding assistant builds on a Raspberry Pi, not on your computer.**
 
-pi-run is an agent skill for **Claude Code**, **GitHub Copilot** and **OpenCode**. When you ask your assistant to test a site, run a bot or start a server, it:
+PiRun is an agent skill (`pi-run`) for **Claude Code**, **GitHub Copilot** and **OpenCode**. When you ask your assistant to test a site, run a bot or start a server, it:
 
 1. checks whether your Raspberry Pi is online,
 2. asks whether to run there or on this computer,
@@ -44,13 +44,13 @@ The installer copies the skill into every assistant it finds on your computer. P
 | OpenCode | `~/.config/opencode/skills/pi-run` |
 | none detected | `~/.agents/skills/pi-run` |
 
-**From a release, without Node.js:** download `pi-run-skill-<version>.zip` from the [latest release](https://github.com/KamalAraf/pi-run/releases/latest) and unzip it into one of the folders above. You get a `pi-run` folder that contains `SKILL.md`. A zip install does not update itself; download a new zip to update.
+**From a release, without Node.js:** download `pi-run-skill-<version>.zip` from the [latest release](https://github.com/KamalAraf/PiRun/releases/latest) and unzip it into one of the folders above. You get a `pi-run` folder that contains `SKILL.md`. A zip install does not update itself; download a new zip to update.
 
 **From source:**
 
 ```sh
-git clone https://github.com/KamalAraf/pi-run.git
-node pi-run/bin/cli.js install --link   # links instead of copying: edits to the clone apply right away
+git clone https://github.com/KamalAraf/PiRun.git
+node PiRun/bin/cli.js install --link   # links instead of copying: edits to the clone apply right away
 ```
 
 A linked install never auto-updates: you update it with `git pull`.
@@ -133,8 +133,8 @@ All settings are optional environment variables.
 
 ## License
 
-pi-run is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, change and share it for any **noncommercial** purpose, as long as you keep this notice:
+PiRun is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, change and share it for any **noncommercial** purpose, as long as you keep this notice:
 
-> Required Notice: Copyright (c) 2026 KamalAraf (https://github.com/KamalAraf/pi-run)
+> Required Notice: Copyright (c) 2026 KamalAraf (https://github.com/KamalAraf/PiRun)
 
 For commercial use, contact the author.

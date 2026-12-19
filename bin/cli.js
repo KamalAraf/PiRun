@@ -31,7 +31,7 @@ install    copies the skill into every detected assistant (or only the ones you 
 update     replaces existing copies with this version (the skill also does this daily by itself)
 uninstall  removes the skill from every assistant
 
-Docs: https://github.com/KamalAraf/pi-run`;
+Docs: https://github.com/KamalAraf/PiRun`;
 
 /** A Python 3 command that works here, e.g. "python3" or "python". */
 function findPython() {
