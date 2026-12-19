@@ -1,0 +1,21 @@
+#cloud-config
+# First-boot config for Raspberry Pi OS (Trixie+, cloud-init). Copy to the bootfs partition as `user-data`.
+hostname: raspberrypi
+manage_etc_hosts: true
+timezone: Europe/Rome
+keyboard:
+  model: pc105
+  layout: "it"
+users:
+- name: pi
+  groups: users,adm,dialout,audio,netdev,video,plugdev,cdrom,games,input,gpio,spi,i2c,render,sudo
+  shell: /bin/bash
+  lock_passwd: false
+  passwd: <output of: openssl passwd -6>   # local console login only
+  sudo: ALL=(ALL) NOPASSWD:ALL
+  ssh_authorized_keys:
+  - <contents of ~/.ssh/id_ed25519_rpi.pub>
+enable_ssh: true
+ssh_pwauth: false                          # SSH with the key only
+runcmd:
+- systemctl enable --now ssh

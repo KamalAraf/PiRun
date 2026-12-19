@@ -1,0 +1,2 @@
+# Files end up on Linux (the Pi's boot partition, containers): keep LF on every checkout.
+* text=auto eol=lf
