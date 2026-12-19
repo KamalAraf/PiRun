@@ -137,13 +137,9 @@ then ask your assistant to "test this site" or "run the bot".`);
   return 0;
 }
 
-module.exports = { render, installTo, uninstallFrom, findPython };
-
-if (require.main === module) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (e) {
-    console.error(e.message);
-    process.exitCode = 1;
-  }
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
 }
