@@ -1,6 +1,6 @@
 # PiRun
 
-[![npm](https://img.shields.io/npm/v/pi-run-skill)](https://www.npmjs.com/package/pi-run-skill)
+[![npm](https://img.shields.io/npm/v/pi-run-skill)](https://www.npmjs.com/package/pi-run-skill?activeTab=readme)
 [![release](https://img.shields.io/github/v/release/KamalAraf/PiRun)](https://github.com/KamalAraf/PiRun/releases/latest)
 [![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
