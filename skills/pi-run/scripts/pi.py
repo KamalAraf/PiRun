@@ -8,11 +8,12 @@
   pi.py selftest
 
 Settings (environment variables):
-  PI_RUN_HOST  ssh alias of the Pi in ~/.ssh/config     (default: pi)
-  PI_RUN_MDNS  mDNS name the Pi announces               (default: raspberrypi.local)
-  PI_RUN_APPS  local folder that holds your projects    (default: ~/pi-apps)
+  PI_RUN_HOST       ssh alias of the Pi in ~/.ssh/config     (default: pi)
+  PI_RUN_MDNS       mDNS name the Pi announces               (default: raspberrypi.local)
+  PI_RUN_APPS       local folder that holds your projects    (default: ~/pi-apps)
+  PI_RUN_NO_UPDATE  set to 1 to turn off the daily auto-update of npm installs
 """
-import io, os, pathlib, re, socket, struct, subprocess, sys, tarfile
+import io, os, pathlib, re, shutil, socket, struct, subprocess, sys, tarfile, time
 
 HOST = os.environ.get('PI_RUN_HOST', 'pi')
 MDNS_NAME = os.environ.get('PI_RUN_MDNS', 'raspberrypi.local')  # some DNS filters hijack .local, so we ask mDNS directly
@@ -21,6 +22,9 @@ SSH_CONFIG = pathlib.Path.home() / '.ssh' / 'config'
 SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git'}  # host-built or useless on the ARM Pi
 COMPOSE = ('compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml')
 HOST_RE = re.compile(rf'(^Host {re.escape(HOST)}\s*$.*?^\s*HostName\s+)(\S+)', re.M | re.S)
+SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
+PACKAGE = 'pi-run-skill'
+UPDATE_EVERY = 24 * 3600  # seconds between registry checks
 
 
 def ssh(cmd, **kw):
@@ -85,7 +89,38 @@ def mdns_lookup():
         return None
 
 
+def newer(latest, current):
+    """True if version string `latest` is a higher x.y.z than `current` (pre-releases never count)."""
+    parse = lambda v: tuple(map(int, v.split('.'))) if re.fullmatch(r'\d+\.\d+\.\d+', v) else None
+    a, b = parse(latest), parse(current)
+    return bool(a and b and a > b)
+
+
+def maybe_update():
+    """Once a day, update an npm install of the skill to the latest version on npm."""
+    marker = SKILL_DIR / '.npm-install'  # written by `npx pi-run-skill install`; links and zip installs have none
+    stamp = SKILL_DIR / '.last-update-check'
+    if os.environ.get('PI_RUN_NO_UPDATE') or not marker.exists():
+        return
+    if stamp.exists() and time.time() - stamp.stat().st_mtime < UPDATE_EVERY:
+        return
+    stamp.touch()
+    npm, npx = shutil.which('npm'), shutil.which('npx')
+    if not (npm and npx):
+        return
+    try:
+        latest = subprocess.run([npm, 'view', PACKAGE, 'version'], capture_output=True, text=True, timeout=15).stdout.strip()
+        current = marker.read_text().strip()
+        if not newer(latest, current):
+            return
+        ok = subprocess.run([npx, '-y', f'{PACKAGE}@{latest}', 'update'], capture_output=True, text=True, timeout=180).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return  # offline or npm broken: try again tomorrow
+    print(f'UPDATED pi-run {current} -> {latest}' if ok else f'UPDATE AVAILABLE pi-run {latest}: run "npx {PACKAGE} update"')
+
+
 def check():
+    maybe_update()
     text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ''
     m = HOST_RE.search(text)
     if not m:
@@ -158,6 +193,10 @@ def selftest():
     names = [n for n in ['.', './app.py', './node_modules/x', './web/.venv/y', './src/a.py'] if skip(tarfile.TarInfo(n))]
     assert names == ['.', './app.py', './src/a.py'], names
     assert app_name('demo-web') == 'demo-web'
+    # version comparison for auto-update
+    assert newer('1.10.0', '1.9.3') and newer('2.0.0', '1.99.99')
+    assert not newer('1.0.0', '1.0.0') and not newer('1.0.0', '1.1.0')
+    assert not newer('1.2.0-beta.1', '1.1.0') and not newer('', '1.0.0')
     print('selftest ok')
 
 

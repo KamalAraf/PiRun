@@ -21,6 +21,7 @@ python3 -I <SKILL_DIR>/scripts/pi.py <command>
 
 - `ONLINE <ip>`: reachable and Docker works. If the IP changed, the script has already fixed the SSH alias.
 - `OFFLINE ...`: say in one line that the Pi isn't reachable and go to step 4. Don't troubleshoot unless asked.
+- `UPDATED pi-run <old> -> <new>` or `UPDATE AVAILABLE ...` (at most once a day): mention it to the user in one line, then carry on.
 
 Don't ping or resolve `raspberrypi.local` yourself: some DNS setups hijack `.local` and pings often miss the Pi. The script asks mDNS directly.
 
