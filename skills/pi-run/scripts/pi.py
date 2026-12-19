@@ -6,16 +6,21 @@
   pi.py stop <name>      docker compose down
   pi.py ps               running containers and their ports
   pi.py selftest
-"""
-import io, pathlib, re, socket, struct, subprocess, sys, tarfile
 
-HOST = 'pi'                      # ssh alias in ~/.ssh/config
-MDNS_NAME = 'raspberrypi.local'  # some networks/DNS filters hijack .local, so we ask mDNS directly
-APPS = pathlib.Path.home() / 'pi-apps'
+Settings (environment variables):
+  PI_RUN_HOST  ssh alias of the Pi in ~/.ssh/config     (default: pi)
+  PI_RUN_MDNS  mDNS name the Pi announces               (default: raspberrypi.local)
+  PI_RUN_APPS  local folder that holds your projects    (default: ~/pi-apps)
+"""
+import io, os, pathlib, re, socket, struct, subprocess, sys, tarfile
+
+HOST = os.environ.get('PI_RUN_HOST', 'pi')
+MDNS_NAME = os.environ.get('PI_RUN_MDNS', 'raspberrypi.local')  # some DNS filters hijack .local, so we ask mDNS directly
+APPS = pathlib.Path(os.environ.get('PI_RUN_APPS', '~/pi-apps')).expanduser()
 SSH_CONFIG = pathlib.Path.home() / '.ssh' / 'config'
 SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git'}  # host-built or useless on the ARM Pi
 COMPOSE = ('compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml')
-HOST_RE = re.compile(rf'(^Host {HOST}\s*$.*?^\s*HostName\s+)(\S+)', re.M | re.S)
+HOST_RE = re.compile(rf'(^Host {re.escape(HOST)}\s*$.*?^\s*HostName\s+)(\S+)', re.M | re.S)
 
 
 def ssh(cmd, **kw):
@@ -62,26 +67,26 @@ def parse_a(buf):
 
 
 def mdns_lookup():
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    probe.connect(('8.8.8.8', 80))  # sends nothing; just selects the LAN interface
     q = (struct.pack('>6H', 0, 0, 1, 0, 0, 0)
          + b''.join(bytes([len(p)]) + p.encode() for p in MDNS_NAME.split('.')) + b'\0'
          + struct.pack('>HH', 1, 0x8001))  # type A, class IN with unicast-response bit
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(probe.getsockname()[0]))
-    s.settimeout(3)
-    s.sendto(q, ('224.0.0.251', 5353))
     try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(('8.8.8.8', 80))  # sends nothing; just selects the LAN interface
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(probe.getsockname()[0]))
+        s.settimeout(3)
+        s.sendto(q, ('224.0.0.251', 5353))
         while True:
             ip = parse_a(s.recvfrom(2048)[0])
             if ip:
                 return ip
-    except (socket.timeout, struct.error, IndexError):
+    except (OSError, struct.error, IndexError):  # socket.timeout and "no network" are OSErrors
         return None
 
 
 def check():
-    text = SSH_CONFIG.read_text()
+    text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ''
     m = HOST_RE.search(text)
     if not m:
         die(f'OFFLINE no "Host {HOST}" block with a HostName in {SSH_CONFIG}')

@@ -5,7 +5,7 @@ network:
     renderer: NetworkManager
     wlan0:
       dhcp4: true
-      regulatory-domain: "IT"
+      regulatory-domain: "IT"              # your two-letter country code
       access-points:
         "<wifi name>":
           password: "<wifi password>"
