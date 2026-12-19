@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-19
+
+### Added
+
+- Automatic updates: once a day, `pi.py check` installs a newer version from npm and prints `UPDATED`, so the assistant can tell the user. Set `PI_RUN_NO_UPDATE=1` to turn it off.
+- `npx pi-run-skill update`: refreshes existing npm installs without adding the skill to other assistants. Links (`--link`) and zip installs are left alone.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added
@@ -13,4 +20,5 @@ All notable changes to this project are documented here. The format follows [Kee
 - `PI_RUN_HOST`, `PI_RUN_MDNS` and `PI_RUN_APPS` settings.
 - `hello-web` example and first-boot templates for flashing a Pi.
 
+[1.1.0]: https://github.com/KamalAraf/pi-run/releases/tag/v1.1.0
 [1.0.0]: https://github.com/KamalAraf/pi-run/releases/tag/v1.0.0
