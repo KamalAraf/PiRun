@@ -1,6 +1,6 @@
 {
   "name": "pi-run-skill",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Agent skill for Claude Code, GitHub Copilot and OpenCode that runs and tests your web apps, bots and servers on a Raspberry Pi with Docker",
   "keywords": [
     "agent-skill",
@@ -14,13 +14,13 @@
     "deploy",
     "ai-agents"
   ],
-  "homepage": "https://github.com/KamalAraf/pi-run#readme",
+  "homepage": "https://github.com/KamalAraf/PiRun#readme",
   "bugs": {
-    "url": "https://github.com/KamalAraf/pi-run/issues"
+    "url": "https://github.com/KamalAraf/PiRun/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KamalAraf/pi-run.git"
+    "url": "git+https://github.com/KamalAraf/PiRun.git"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "KamalAraf (https://github.com/KamalAraf)",

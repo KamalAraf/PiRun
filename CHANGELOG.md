@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-19
+
+### Changed
+
+- The project is now called PiRun and lives at <https://github.com/KamalAraf/PiRun>. The old links redirect there. The skill is still `pi-run` and the npm package is still `pi-run-skill`, so installs and automatic updates keep working.
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
@@ -20,5 +26,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - `PI_RUN_HOST`, `PI_RUN_MDNS` and `PI_RUN_APPS` settings.
 - `hello-web` example and first-boot templates for flashing a Pi.
 
-[1.1.0]: https://github.com/KamalAraf/pi-run/releases/tag/v1.1.0
-[1.0.0]: https://github.com/KamalAraf/pi-run/releases/tag/v1.0.0
+[1.1.1]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.1
+[1.1.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.0
+[1.0.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.0.0
