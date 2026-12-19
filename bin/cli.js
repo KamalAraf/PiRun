@@ -7,6 +7,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const SRC = path.join(__dirname, '..', 'skills', 'pi-run');
+const { version: VERSION } = require('../package.json');
+// Written into npm copies only: pi.py reads it to auto-update (links and zip installs have none, so they never auto-update).
+const MARKER = '.npm-install';
 const HOME = os.homedir();
 const AGENTS = {
   claude: { label: 'Claude Code', home: path.join(HOME, '.claude') },
@@ -20,10 +23,12 @@ const HELP = `pi-run-skill: run and test your apps on a Raspberry Pi from your A
 
 Usage:
   npx pi-run-skill install [--claude] [--copilot] [--opencode] [--link]
+  npx pi-run-skill update
   npx pi-run-skill uninstall
 
 install    copies the skill into every detected assistant (or only the ones you name)
 --link     link to this package's folder instead of copying (for developing the skill)
+update     replaces existing copies with this version (the skill also does this daily by itself)
 uninstall  removes the skill from every assistant
 
 Docs: https://github.com/KamalAraf/pi-run`;
@@ -78,8 +83,17 @@ function installTo(skillsDir, { link = false, python = 'python3' } = {}) {
     fs.cpSync(SRC, dest, { recursive: true, filter: (p) => path.basename(p) !== '__pycache__' });
     const md = path.join(dest, 'SKILL.md');
     fs.writeFileSync(md, render(fs.readFileSync(md, 'utf8'), dest, python));
+    fs.writeFileSync(path.join(dest, MARKER), `${VERSION}\n`);
   }
   return dest;
+}
+
+/** Skill folders that hold an npm copy of pi-run (not links): the ones `update` refreshes. */
+function npmCopies() {
+  return [...Object.values(AGENTS).map((a) => path.join(a.home, 'skills')), FALLBACK].filter((dir) => {
+    const dest = path.join(dir, 'pi-run');
+    return !isLink(dest) && fs.existsSync(path.join(dest, MARKER)) && isOurs(dest);
+  });
 }
 
 function uninstallFrom(skillsDir) {
@@ -100,7 +114,7 @@ function isLink(p) {
 function main(argv) {
   const [cmd, ...flags] = argv;
   const unknown = flags.filter((f) => !['--claude', '--copilot', '--opencode', '--link'].includes(f));
-  if (!['install', 'uninstall'].includes(cmd) || unknown.length) {
+  if (!['install', 'update', 'uninstall'].includes(cmd) || unknown.length) {
     console.log(HELP);
     return cmd === undefined || cmd === 'help' || cmd === '--help' ? 0 : 1;
   }
@@ -118,11 +132,20 @@ function main(argv) {
     console.error('Python 3 is required (python3 or python on PATH): https://www.python.org/downloads/');
     return 1;
   }
-  const named = Object.keys(AGENTS).filter((k) => flags.includes(`--${k}`));
-  const chosen = named.length ? named : Object.keys(AGENTS).filter((k) => fs.existsSync(AGENTS[k].home));
-  const targets = chosen.length
-    ? chosen.map((k) => [AGENTS[k].label, path.join(AGENTS[k].home, 'skills')])
-    : [['~/.agents (no assistant detected)', FALLBACK]];
+  let targets;
+  if (cmd === 'update') {
+    targets = npmCopies().map((dir) => [`updated to ${VERSION}`, dir]);
+    if (!targets.length) {
+      console.log('No npm install of pi-run found: run "npx pi-run-skill install" first');
+      return 1;
+    }
+  } else {
+    const named = Object.keys(AGENTS).filter((k) => flags.includes(`--${k}`));
+    const chosen = named.length ? named : Object.keys(AGENTS).filter((k) => fs.existsSync(AGENTS[k].home));
+    targets = chosen.length
+      ? chosen.map((k) => [AGENTS[k].label, path.join(AGENTS[k].home, 'skills')])
+      : [['~/.agents (no assistant detected)', FALLBACK]];
+  }
 
   const link = flags.includes('--link');
   for (const [label, dir] of targets) console.log(`${label}: ${installTo(dir, { link, python })}`);
@@ -132,8 +155,10 @@ function main(argv) {
     console.error(`pi.py selftest failed:\n${test.stdout}${test.stderr}`);
     return 1;
   }
-  console.log(`\nDone. Next: make sure "ssh pi" logs into your Raspberry Pi with a key (see the README),
+  if (cmd === 'install') {
+    console.log(`\nDone. Next: make sure "ssh pi" logs into your Raspberry Pi with a key (see the README),
 then ask your assistant to "test this site" or "run the bot".`);
+  }
   return 0;
 }
 
