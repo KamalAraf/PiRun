@@ -33,7 +33,9 @@ Pick one of these three ways.
 npx pi-run-skill install
 ```
 
-The installer copies the skill into every assistant it finds on your computer. Pick assistants yourself with `--claude`, `--copilot` or `--opencode`. To update, run the same command again. To remove the skill, run `npx pi-run-skill uninstall`.
+The installer copies the skill into every assistant it finds on your computer. Pick assistants yourself with `--claude`, `--copilot` or `--opencode`. To remove the skill, run `npx pi-run-skill uninstall`.
+
+**Updates are automatic.** Once a day, when the skill checks the Pi, it asks npm for a newer version and installs it, and your assistant tells you. To update right away, run `npx pi-run-skill update`. To turn automatic updates off, set `PI_RUN_NO_UPDATE=1`.
 
 | Assistant | Skill folder |
 |---|---|
@@ -42,7 +44,7 @@ The installer copies the skill into every assistant it finds on your computer. P
 | OpenCode | `~/.config/opencode/skills/pi-run` |
 | none detected | `~/.agents/skills/pi-run` |
 
-**From a release, without Node.js:** download `pi-run-skill-<version>.zip` from the [latest release](https://github.com/KamalAraf/pi-run/releases/latest) and unzip it into one of the folders above. You get a `pi-run` folder that contains `SKILL.md`.
+**From a release, without Node.js:** download `pi-run-skill-<version>.zip` from the [latest release](https://github.com/KamalAraf/pi-run/releases/latest) and unzip it into one of the folders above. You get a `pi-run` folder that contains `SKILL.md`. A zip install does not update itself; download a new zip to update.
 
 **From source:**
 
@@ -50,6 +52,8 @@ The installer copies the skill into every assistant it finds on your computer. P
 git clone https://github.com/KamalAraf/pi-run.git
 node pi-run/bin/cli.js install --link   # links instead of copying: edits to the clone apply right away
 ```
+
+A linked install never auto-updates: you update it with `git pull`.
 
 **Requirements:** Python 3.8+ and an OpenSSH client, which is built into Windows 10+, macOS and Linux. Node.js 18+ is needed only for the npm installer.
 
@@ -119,6 +123,7 @@ All settings are optional environment variables.
 | `PI_RUN_HOST` | `pi` | SSH alias of the Pi in `~/.ssh/config` |
 | `PI_RUN_MDNS` | `raspberrypi.local` | mDNS name of the Pi: its hostname followed by `.local` |
 | `PI_RUN_APPS` | `~/pi-apps` | Folder that holds your projects |
+| `PI_RUN_NO_UPDATE` | unset | Set to `1` to turn off the daily automatic update |
 
 ## Limits
 
