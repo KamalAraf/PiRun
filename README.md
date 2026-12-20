@@ -6,6 +6,8 @@
 
 **Run what your AI coding assistant builds on a Raspberry Pi, not on your computer.**
 
+![You ask the assistant to test the site; it checks the Pi, asks where to run, deploys with Docker Compose and checks that the page answers](https://raw.githubusercontent.com/KamalAraf/PiRun/main/docs/pirun-demo.gif)
+
 PiRun is an agent skill (`pi-run`) for **Claude Code**, **GitHub Copilot** and **OpenCode**. When you ask your assistant to test a site, run a bot or start a server, it:
 
 1. checks whether your Raspberry Pi is online,
@@ -13,15 +15,7 @@ PiRun is an agent skill (`pi-run`) for **Claude Code**, **GitHub Copilot** and *
 3. deploys the project to the Pi with Docker Compose,
 4. checks that it actually works, then gives you the link.
 
-If the Pi is off, it runs the project locally as usual. It works on Windows, macOS and Linux.
-
-```
-You:        test the site
-Assistant:  Your Raspberry Pi is online. Run it there or on this computer?
-You:        on the pi
-Assistant:  Deployed and checked: http://192.168.1.50:8080
-            Logs: pi.py logs my-site · Stop: pi.py stop my-site
-```
+If the Pi is off, it runs the project locally as usual. It works on Windows, macOS and Linux. The commands and outputs in the demo are a real deploy of [`examples/hello-web`](examples/hello-web) to a Pi 4.
 
 ## Install
 
