@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - PiRun is a Claude Code plugin: `/plugin install pi-run --marketplace KamalAraf/PiRun`. The repository is its own plugin marketplace.
 - A demo of a real deploy at the top of the README.
 
+### Changed
+
+- PiRun is now under the MIT License, instead of PolyForm Noncommercial: any use is allowed, commercial included, as long as the copyright notice stays.
+
 ## [1.1.1] - 2026-12-19
 
 ### Changed

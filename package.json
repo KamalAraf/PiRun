@@ -22,7 +22,7 @@
     "type": "git",
     "url": "git+https://github.com/KamalAraf/PiRun.git"
   },
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "author": "KamalAraf (https://github.com/KamalAraf)",
   "bin": {
     "pi-run-skill": "bin/cli.js"

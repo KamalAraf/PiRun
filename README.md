@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/pi-run-skill)](https://www.npmjs.com/package/pi-run-skill?activeTab=readme)
 [![release](https://img.shields.io/github/v/release/KamalAraf/PiRun)](https://github.com/KamalAraf/PiRun/releases/latest)
-[![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Run what your AI coding assistant builds on a Raspberry Pi, not on your computer.**
 
@@ -135,8 +135,6 @@ All settings are optional environment variables.
 
 ## License
 
-PiRun is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, change and share it for any **noncommercial** purpose, as long as you keep this notice:
+PiRun is released under the [MIT License](LICENSE). You can use, change and share it for any purpose, commercial included, as long as you keep the copyright notice that credits the author:
 
-> Required Notice: Copyright (c) 2026 KamalAraf (https://github.com/KamalAraf/PiRun)
-
-For commercial use, contact the author.
+> Copyright (c) 2026 KamalAraf (https://github.com/KamalAraf/PiRun)
