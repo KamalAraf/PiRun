@@ -1,6 +1,6 @@
 {
   "name": "pi-run-skill",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Agent skill for Claude Code, GitHub Copilot and OpenCode that runs and tests your web apps, bots and servers on a Raspberry Pi with Docker",
   "keywords": [
     "agent-skill",

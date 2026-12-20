@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.2] - 2026-12-20
+
+### Added
+
+- PiRun is a Claude Code plugin: `/plugin install pi-run --marketplace KamalAraf/PiRun`. The repository is its own plugin marketplace.
+- A demo of a real deploy at the top of the README.
+
 ## [1.1.1] - 2026-12-19
 
 ### Changed
@@ -26,6 +33,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `PI_RUN_HOST`, `PI_RUN_MDNS` and `PI_RUN_APPS` settings.
 - `hello-web` example and first-boot templates for flashing a Pi.
 
+[1.1.2]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.2
 [1.1.1]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.1
 [1.1.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.0
 [1.0.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.0.0

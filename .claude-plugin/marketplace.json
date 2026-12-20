@@ -1,0 +1,12 @@
+{
+  "name": "pirun",
+  "description": "PiRun: run what your AI coding assistant builds on a Raspberry Pi",
+  "owner": { "name": "KamalAraf" },
+  "plugins": [
+    {
+      "name": "pi-run",
+      "source": "./",
+      "description": "Runs and tests web apps, bots and servers on your Raspberry Pi with Docker Compose"
+    }
+  ]
+}

@@ -19,9 +19,17 @@ If the Pi is off, it runs the project locally as usual. It works on Windows, mac
 
 ## Install
 
-Pick one of these three ways.
+Pick one of these ways.
 
-**With npm** (recommended):
+**In Claude Code, as a plugin:** run this in Claude Code (2.1.275 or later):
+
+```
+/plugin install pi-run --marketplace KamalAraf/PiRun
+```
+
+On older versions, run `/plugin marketplace add KamalAraf/PiRun` first, then `/plugin install pi-run@pirun`.
+
+**With npm**, for Claude Code, GitHub Copilot and OpenCode at once:
 
 ```sh
 npx pi-run-skill install
