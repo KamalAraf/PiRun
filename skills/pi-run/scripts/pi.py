@@ -4,10 +4,16 @@
   pi.py deploy <dir> [--name <name>]
                          sync <dir> (or ~/pi-apps/<dir>) to ~/apps/<name> on the Pi, then docker compose up -d --build;
                          <name> defaults to the folder name in lowercase
+  pi.py status <name>    state, restarts and URLs of the app's containers
   pi.py logs <name> [n]  last n log lines (default 50)
   pi.py stop <name>      docker compose down
-  pi.py ps               running containers and their ports
+  pi.py rm <name> [--volumes]
+                         docker compose down (and delete its volumes), then delete ~/apps/<name>
+  pi.py exec <name> <service> -- <cmd...>
+                         run a command in a running container
+  pi.py ps               running PiRun apps and their ports
   pi.py selftest
+  --host <alias>         any command: use this ssh alias instead of PI_RUN_HOST
 
 Settings (environment variables):
   PI_RUN_HOST       ssh alias of the Pi in ~/.ssh/config     (default: pi)
@@ -421,6 +427,38 @@ def answers(host, port):
             return False
 
 
+def status(name):
+    cs = containers(name)
+    if not cs:
+        die(f'{name} has no containers on the Pi')
+    for c in cs:
+        service = c['Config']['Labels'].get('com.docker.compose.service', c['Name'].lstrip('/'))
+        print(f"{service} {c['State']['Status']} restarts={c['RestartCount']}")
+    host = address()
+    for p in ports(cs):
+        print(f'URL http://{host}:{p}')
+
+
+def ps():
+    """Containers of PiRun apps (projects in ~/apps), then the ports other containers hold."""
+    fmt = ('{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.docker.compose.project"}}'
+           '\t{{.Names}}\t{{.Status}}\t{{.Ports}}')
+    r = ssh(f"echo $HOME; docker ps --format '{fmt}'", capture_output=True, text=True)
+    if r.returncode:
+        die(r.stderr.strip() or 'ssh failed')
+    home, *lines = r.stdout.splitlines()
+    print('APP\tCONTAINER\tSTATUS\tPORTS')
+    other = set()
+    for line in lines:
+        workdir, app, rest = line.split('\t', 2)
+        if workdir.startswith(home + '/apps/'):
+            print(f'{app}\t{rest}')
+        else:
+            other |= set(re.findall(r':(\d+)->', rest))
+    if other:
+        print('ports used by other containers:', ', '.join(sorted(other, key=int)))
+
+
 def wait_urls(name):
     """Wait up to 60 s for each published port to answer from this computer; print URL lines. False if one never did."""
     host, todo = address(), ports(containers(name))
@@ -510,8 +548,13 @@ def option(args, flag):
 
 
 def main():
-    cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
+    global HOST
+    args, rest = sys.argv[1:], []
+    if '--' in args:  # exec's command is never scanned for options
+        args, rest = args[:args.index('--')], args[args.index('--') + 1:]
+    HOST = option(args, '--host') or HOST
     name = option(args, '--name')
+    cmd, args = (args[0], args[1:]) if args else ('', [])
     if cmd == 'check':
         online = check()
         sys.stdout.flush()  # the result first: the update must never hold it back
@@ -524,8 +567,17 @@ def main():
         sys.exit(ssh(f'cd ~/apps/{app_name(args[0])} && docker compose logs --tail {n}').returncode)
     elif cmd == 'stop' and args:
         sys.exit(ssh(f'cd ~/apps/{app_name(args[0])} && docker compose down').returncode)
+    elif cmd == 'status' and args:
+        status(app_name(args[0]))
+    elif cmd == 'rm' and args:
+        n, volumes = app_name(args[0]), ' --volumes' if '--volumes' in args else ''
+        sys.exit(ssh(f'[ -d ~/apps/{n} ] || {{ echo "no app {n} on the Pi" >&2; exit 1; }}; cd ~/apps/{n}; '
+                     f'docker compose down --remove-orphans{volumes}; cd .. && rm -rf {n} || '
+                     f'{{ echo "files a container created as root are left: sudo rm -rf ~/apps/{n}" >&2; exit 1; }}').returncode)
+    elif cmd == 'exec' and len(args) == 2 and rest:
+        sys.exit(ssh(f'cd ~/apps/{app_name(args[0])} && docker compose exec -T {shlex.quote(args[1])} {shlex.join(rest)}').returncode)
     elif cmd == 'ps':
-        sys.exit(ssh("docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'").returncode)
+        ps()
     elif cmd == 'selftest':
         selftest()
     else:
