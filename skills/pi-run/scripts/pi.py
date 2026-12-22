@@ -15,7 +15,7 @@ Settings (environment variables):
   PI_RUN_APPS       local folder that holds your projects    (default: ~/pi-apps)
   PI_RUN_NO_UPDATE  set to 1 to turn off the daily auto-update of npm installs
 """
-import base64, hashlib, io, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, tarfile, tempfile, time, urllib.request
+import base64, hashlib, io, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, tarfile, tempfile, threading, time, urllib.request
 
 HOST = os.environ.get('PI_RUN_HOST', 'pi')
 MDNS_NAME = os.environ.get('PI_RUN_MDNS', 'raspberrypi.local')  # some DNS filters hijack .local, so we ask mDNS directly
@@ -382,9 +382,60 @@ def deploy(arg, name=None):
     if not any((src / f).exists() for f in COMPOSE):
         die(f'no compose.yaml in {src}')
     name = app_name(name or src.name)
-    sync(src, name)
-    # --force-recreate: apps that mount their code (no image change) must restart to pick up edits
-    sys.exit(ssh(f'cd ~/apps/{name} && docker compose up -d --build --force-recreate --remove-orphans && docker compose ps').returncode)
+    # Compose recreates a container when its config or image changes, but not when only a bind-mounted
+    # file changed, so --force-recreate is added only when the sync changed files.
+    recreate = ' --force-recreate' if sync(src, name) else ''
+    rc = ssh(f'cd ~/apps/{name} && docker compose up -d --build{recreate} --remove-orphans && docker compose ps').returncode
+    sys.exit(rc or (0 if wait_urls(name) else 1))
+
+
+def containers(name):
+    """`docker inspect` of the app's containers, running or not."""
+    r = ssh(f'cd ~/apps/{name} && docker compose ps -aq | xargs -r docker inspect', capture_output=True, text=True)
+    return json.loads(r.stdout or '[]') if r.returncode == 0 else []
+
+
+def ports(cs):
+    """Published TCP ports of inspected containers that the LAN can reach."""
+    found = set()
+    for c in cs:
+        for key, binds in (c['NetworkSettings']['Ports'] or {}).items():
+            if key.endswith('/tcp'):
+                found |= {int(b['HostPort']) for b in binds or [] if b['HostIp'] not in ('127.0.0.1', '::1')}
+    return sorted(found)
+
+
+def answers(host, port):
+    """True if an app serves host:port. Docker's proxy accepts even while the app is down, then hangs up at once."""
+    try:
+        s = socket.create_connection((host, port), timeout=2)
+    except OSError:
+        return False
+    with s:
+        s.settimeout(1)
+        try:
+            return s.recv(1) != b''  # a banner: something is there
+        except socket.timeout:
+            return True  # connected and waiting for a request: a server
+        except OSError:
+            return False
+
+
+def wait_urls(name):
+    """Wait up to 60 s for each published port to answer from this computer; print URL lines. False if one never did."""
+    host, todo = address(), ports(containers(name))
+    if not todo:
+        print(f'NO PORTS published (fine for bots and jobs): check pi.py logs {name}')
+    deadline = time.time() + 60
+    while todo and time.time() < deadline:
+        for p in [p for p in todo if answers(host, p)]:
+            print(f'URL http://{host}:{p}', flush=True)
+            todo.remove(p)
+        if todo:
+            time.sleep(2)
+    for p in todo:
+        print(f'NO ANSWER on port {p} after 60 s: check pi.py logs {name}')
+    return not todo
 
 
 def selftest():
@@ -412,6 +463,18 @@ def selftest():
             pathlib.Path(d, p).write_text(p)
         assert sorted(scan(d)) == ['app.py', 'src/a.py'], scan(d)
         assert scan(d)['app.py'] == hashlib.sha256(b'app.py').hexdigest()
+    c = {'NetworkSettings': {'Ports': {'80/tcp': [{'HostIp': '0.0.0.0', 'HostPort': '8080'}, {'HostIp': '::', 'HostPort': '8080'}],
+                                       '53/udp': [{'HostIp': '0.0.0.0', 'HostPort': '53'}], '6379/tcp': None,
+                                       '5432/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '5432'}]}}}
+    assert ports([c, {'NetworkSettings': {'Ports': {}}}]) == [8080]
+    with socket.socket() as srv:  # hanging up at once (docker-proxy, app down) is no answer; waiting for a request is
+        srv.bind(('127.0.0.1', 0))
+        srv.listen()
+        hangup = threading.Thread(target=lambda: srv.accept()[0].close())
+        hangup.start()
+        assert not answers('127.0.0.1', srv.getsockname()[1])
+        hangup.join()
+        assert answers('127.0.0.1', srv.getsockname()[1])
     assert exec_mode('run.sh', b'ec') == exec_mode('bin/tool', b'#!') == 0o755 and exec_mode('app.py', b'im') == 0o644
     # sync decisions: L = local now, M = what the last deploy sent, R = on the Pi now
     local = {'same': 'A', 'edited': 'B2', 'new': 'C', 'data.db': 'D1', 'gone-on-pi': 'E', 'legacy': 'F2'}
