@@ -1,6 +1,6 @@
 ---
 name: pi-run
-description: Run and test the user's websites, web apps, APIs, bots, servers and demos on their Raspberry Pi (Docker, reached as `ssh pi`) instead of this computer, when the Pi is online. Use this whenever the user asks to try, test, run, launch, start, serve, host or "show me" something that runs as a process — a site, server, backend, API, bot (Discord/Telegram), scraper, scheduled job, database or demo — even if they don't mention the Pi. Checks whether the Pi is reachable, asks the user where to run it, deploys there with Docker Compose, or falls back to running locally. Not for unit tests, linting, or one-shot scripts that just print a result.
+description: Run and test the user's websites, web apps, APIs, bots, servers and demos on their Raspberry Pi (Docker, reached as `ssh pi`) instead of this computer, when the Pi is online. Use this whenever the user asks to try, test, run, launch, start, serve, host or "show me" something that runs as a process — a site, server, backend, API, bot (Discord/Telegram), scraper, scheduled job, database or demo — even if they don't mention the Pi. Checks whether the Pi is reachable, asks the user where to run it, deploys there with Docker Compose, or falls back to running locally. Not for unit tests, linting, one-shot scripts that just print a result, or a hot-reload dev server the user is iterating on (unless they ask for the Pi).
 ---
 
 # Run on the Raspberry Pi (or locally)
@@ -19,34 +19,36 @@ python3 -I <SKILL_DIR>/scripts/pi.py <command>
 
 `pi.py check`
 
-- `ONLINE <ip>`: reachable and Docker works. If the IP changed, the script has already fixed the SSH alias.
-- `OFFLINE ...`: say in one line that the Pi isn't reachable and go to step 4. Don't troubleshoot unless asked.
-- `UPDATED pi-run <old> -> <new>` or `UPDATE AVAILABLE ...` (at most once a day): mention it to the user in one line, then carry on.
+- `ONLINE <ip>`: reachable, Docker and Compose work. If the IP changed, the script has already fixed the SSH alias.
+- `OFFLINE <reason>`: say in one line that the Pi isn't reachable, and why, then go to step 4. Don't troubleshoot unless asked.
+- `UPDATED ...` or `UPDATE AVAILABLE ...`: mention it in one line, then carry on.
 
-Don't ping or resolve `raspberrypi.local` yourself: some DNS setups hijack `.local` and pings often miss the Pi. The script asks mDNS directly.
+Don't ping or resolve `raspberrypi.local` yourself: the script asks mDNS directly.
 
 ## 2. Ask where to run
 
-If the user hasn't already said ("on the pi" / "locally"), ask, with your question/choice tool if you have one: the **Raspberry Pi** (best for servers and bots that should stay up) or **this computer** (best for quick debugging with hot reload, heavy builds, GPU, OS-specific software).
+Ask once per project per conversation and reuse the answer; skip it if the user already said ("on the pi" / "locally"). Use your question/choice tool if you have one: the **Raspberry Pi** (best for servers and bots that should stay up) or **this computer** (best for hot reload, heavy builds, GPU, OS-specific software).
 
 ## 3. Run on the Pi
 
 Projects live in `~/pi-apps/<name>/` (or `$PI_RUN_APPS`); a project anywhere else works too (pass its path). It needs a `compose.yaml`; write a minimal one if missing:
 
-- **arm64** images only (official `python`, `node`, `nginx`, `postgres`, `redis`… are fine); prefer `-alpine`/`-slim`, the Pi has a slow SD card.
-- `restart: unless-stopped`, so it survives crashes and reboots.
-- Publish `"<port>:<port>"` and make the app listen on `0.0.0.0`, not `127.0.0.1`. Check taken ports first with `pi.py ps`.
-- Secrets go in a `.env` next to it (`env_file: .env`). Ask the user for tokens; never invent them.
-- Install dependencies inside the image (`RUN pip install -r requirements.txt`, `RUN npm ci`): `node_modules`, `.venv`, `.git` are not copied.
+- **arm64** images only (official `python`, `node`, `nginx`, `postgres`, `redis`… are fine); prefer `-alpine`/`-slim`. `no matching manifest for linux/arm64` means the image has no ARM build: pick another.
+- `restart: unless-stopped` for servers and bots; `restart: "no"` for one-shot jobs. A scheduled job is a loop with a sleep inside the container.
+- Publish `"<port>:<port>"` and make the app listen on `0.0.0.0`. `pi.py ps` shows taken ports.
+- Containers reach each other by service name (`db:5432`), never `localhost`.
+- Data that must survive goes in named volumes.
+- Secrets go in `.env` (`env_file: .env`, listed in `.gitignore`). Ask the user for tokens; never invent them.
+- Install dependencies inside the image (`RUN pip install -r requirements.txt`, `RUN npm ci`): `node_modules`, `.venv`, `.git`, build output and caches are not copied.
 
-Then `pi.py deploy <name-or-path>`. The first build can take minutes (image pull, deps). Verify for real, not just `Started`:
+Then `pi.py deploy <name-or-path>` (`--name <app>` picks another app name). It sends only changed files; the first build can take minutes. Read its output:
 
-- Web/API: `curl -sS -m 10 http://<ip>:<port>/` (`curl.exe` in Windows PowerShell) and read the response.
-- Bot/job: `pi.py logs <name>`: look for the ready line and no tracebacks.
-- Broken: read the logs, fix locally, deploy again.
+- `URL http://<ip>:<port>`: the port answers from here. No need for a separate curl unless the content matters.
+- `NO ANSWER on port ...`, an error, or a bot/job: read `pi.py logs <name>`, fix locally, deploy again.
+- `SKIPPED <path> (changed on the Pi)`: the Pi's copy was kept (usually app data, which is right). If the user wants the local one, delete the file with `ssh pi rm ~/apps/<name>/<path>` and deploy again.
 
-Finish with the link `http://<ip>:<port>` (or what the logs show) and remind the user that it works only on the same network, and that `pi.py logs <name>`, `pi.py stop <name>` and `pi.py ps` are there for later.
+Finish with the link and say it works only on the same network. Later: `pi.py status <name>`, `logs <name> [n]`, `stop <name>`, `exec <name> <service> -- <cmd>`, `ps`. After a throwaway test, offer `pi.py rm <name>` (`--volumes` also deletes its named volumes). `--host <alias>` targets another Pi.
 
 ## 4. Run locally
 
-Run it the normal way on this computer, long-running servers in a background terminal. Verify with curl the same way, give the `http://localhost:<port>` link and say how to stop it.
+Run it the normal way on this computer, long-running servers in a background terminal. Verify with curl, give the `http://localhost:<port>` link and say how to stop it.
