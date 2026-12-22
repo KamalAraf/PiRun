@@ -25,10 +25,10 @@
   "license": "MIT",
   "author": "KamalAraf (https://github.com/KamalAraf)",
   "bin": {
-    "pi-run-skill": "bin/cli.js"
+    "pi-run-skill": "installer/cli.js"
   },
   "files": [
-    "bin/",
+    "installer/",
     "skills/",
     "examples/",
     "pi-setup/"

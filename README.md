@@ -54,7 +54,7 @@ Don't install both the Claude Code plugin and the npm copy for Claude Code: you 
 
 ```sh
 git clone https://github.com/KamalAraf/PiRun.git
-node PiRun/bin/cli.js install --link   # links instead of copying: edits to the clone apply right away
+node PiRun/installer/cli.js install --link   # links instead of copying: edits to the clone apply right away
 ```
 
 A linked install never auto-updates: you update it with `git pull`.

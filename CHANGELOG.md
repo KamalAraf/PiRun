@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `check` prints its result before the daily update, which now gives up after about 20 seconds with `UPDATE AVAILABLE`.
 - `check` requires Docker Compose v2 and ends `OFFLINE` with the reason from ssh or Docker.
 - Build output and caches (`target`, `.next`, `.nuxt`, `.cache`, `.pytest_cache`, `.gradle`, `.idea`…) are no longer sent.
+- The npm installer moved from `bin/` to `installer/`, because the Claude plugin directory refuses plugins with a `bin/` folder. `npx pi-run-skill` works as before.
 - The skill tells the assistant more Compose rules (one-shot jobs, service names, volumes, `.env`) and when not to use the Pi.
 
 ### Fixed
