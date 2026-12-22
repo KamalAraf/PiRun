@@ -24,7 +24,6 @@ SSH_CONFIG = pathlib.Path.home() / '.ssh' / 'config'
 SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git', 'target', '.next', '.nuxt', '.cache', '.pytest_cache',
         '.mypy_cache', '.ruff_cache', '.tox', '.gradle', '.idea', '.DS_Store'}  # host-built, caches or useless on the Pi
 COMPOSE = ('compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml')
-HOST_RE = re.compile(rf'(^Host {re.escape(HOST)}\s*$.*?^\s*HostName\s+)(\S+)', re.M | re.S)
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE = 'pi-run-skill'
 UPDATE_EVERY = 24 * 3600  # seconds between registry checks
@@ -47,12 +46,36 @@ def die(msg):
 
 # ---- check -----------------------------------------------------------------
 
-def pi_ok():
+PROBE = ('docker info --format x >/dev/null || exit 1; docker compose version >/dev/null 2>&1 || '
+         '{ echo "Docker Compose v2 is missing on the Pi (docker compose version failed): '
+         'install docker-compose-plugin" >&2; exit 1; }')
+
+
+def probe():
+    """'' if ssh, Docker and Compose v2 work on the Pi, else why not (last line of the error)."""
     try:
-        r = ssh('docker info --format x >/dev/null && echo ok', capture_output=True, text=True, timeout=20)
+        r = ssh(PROBE, capture_output=True, text=True, timeout=20)
     except subprocess.TimeoutExpired:
-        return False
-    return r.returncode == 0 and 'ok' in r.stdout
+        return 'ssh timed out'
+    return '' if r.returncode == 0 else (r.stderr.strip().splitlines() or [f'ssh exit code {r.returncode}'])[-1]
+
+
+def address():
+    """The address ssh uses for HOST now: its resolved `hostname` (follows Include, Match, defaults)."""
+    try:
+        out = subprocess.run(['ssh', '-G', HOST], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return HOST
+    m = re.search(r'^hostname (\S+)', out, re.M)
+    return m.group(1) if m else HOST
+
+
+def host_re(host):
+    """The HostName of `Host <host>` in an ssh config, without crossing into the next Host/Match block (group 2)."""
+    return re.compile(
+        rf'(^[ \t]*Host(?:[ \t]*=[ \t]*|[ \t]+)(?:\S+[ \t]+)*{re.escape(host)}(?:[ \t]+\S+)*[ \t]*\n'  # Host line naming it
+        r'(?:(?![ \t]*(?:Host|Match)\b).*\n)*?'  # other lines of the same block
+        r'[ \t]*HostName(?:[ \t]*=[ \t]*|[ \t]+))(\S+)', re.M | re.I)
 
 
 def skip_name(buf, i):
@@ -129,26 +152,28 @@ def maybe_update():
 
 
 def check():
+    """Print ONLINE <address> or OFFLINE <reason>; True if online."""
     maybe_update()
-    text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ''
-    m = HOST_RE.search(text)
-    if not m:
-        die(f'OFFLINE no "Host {HOST}" block with a HostName in {SSH_CONFIG}')
-    old = m.group(2)
-    if pi_ok():
+    why, old = probe(), address()
+    if not why:
         print('ONLINE', old)
-        return
+        return True
     ip = mdns_lookup()
     if not ip:
-        print('OFFLINE no ssh and no mDNS reply for', MDNS_NAME)
-        sys.exit(1)
-    if ip != old:
-        SSH_CONFIG.write_text(HOST_RE.sub(lambda m: m.group(1) + ip, text, count=1))
-    if pi_ok():
-        print('ONLINE', ip, '(ssh config updated)' if ip != old else '')
-        return
-    print('OFFLINE found', ip, 'via mDNS but ssh/docker failed')
-    sys.exit(1)
+        print(f'OFFLINE {why} (and no mDNS reply for {MDNS_NAME})')
+        return False
+    if ip == old:
+        print(f'OFFLINE {why} (mDNS finds the Pi at the same address)')
+        return False
+    text = SSH_CONFIG.read_text() if SSH_CONFIG.exists() else ''
+    text, found = host_re(HOST).subn(lambda m: m.group(1) + ip, text, count=1)
+    if not found:
+        print(f'OFFLINE {why} (mDNS finds the Pi at {ip}, but {SSH_CONFIG} has no "Host {HOST}" block with a HostName to fix)')
+        return False
+    SSH_CONFIG.write_text(text)
+    why = probe()
+    print(f'OFFLINE {why} (ssh config updated to the mDNS address {ip})' if why else f'ONLINE {ip} (ssh config updated)')
+    return not why
 
 
 # ---- deploy / manage -------------------------------------------------------
@@ -352,10 +377,15 @@ def selftest():
     pkt = (struct.pack('>6H', 0, 0x8400, 1, 1, 0, 0) + b'\x01a\x05local\x00' + struct.pack('>HH', 1, 1)
            + b'\xc0\x0c' + struct.pack('>HHIH', 1, 1, 120, 4) + bytes([192, 168, 1, 5]))
     assert parse_a(pkt) == '192.168.1.5'
-    # the ssh config rewrite touches only the pi block
+    # the ssh config rewrite touches only the HostName of the pi block
+    fix = lambda cfg: host_re('pi').sub(lambda m: m.group(1) + '10.0.0.9', cfg, count=1)
     cfg = 'Host other\n  HostName 10.0.0.1\n\nHost pi\n  HostName 10.0.0.1\n  User pi\n'
-    want = 'Host other\n  HostName 10.0.0.1\n\nHost pi\n  HostName 10.0.0.9\n  User pi\n'
-    assert HOST_RE.sub(lambda m: m.group(1) + '10.0.0.9', cfg, count=1) == want
+    assert fix(cfg) == cfg.replace('pi\n  HostName 10.0.0.1', 'pi\n  HostName 10.0.0.9')
+    for cfg in ['host pi other\n    hostname=10.0.0.1\n', 'Host=pi\n\t# lan\n\tHostName  10.0.0.1', ' Host other pi\n HOSTNAME 10.0.0.1\n']:
+        assert fix(cfg) == cfg.replace('10.0.0.1', '10.0.0.9'), cfg
+    for cfg in ['Host pi\n User pi\n\nHost nas\n HostName 10.0.0.2\n', 'Host pi\n User u\nMatch host x\n HostName 10.0.0.2\n',
+                'Host pie\n HostName 10.0.0.2\n', 'Host raspi\n HostName 10.0.0.2\n', 'Host pi\n HostKeyAlias 10.0.0.2\n']:
+        assert fix(cfg) == cfg, cfg
     # scan skips excluded folders at any depth and excluded files
     with tempfile.TemporaryDirectory() as d:
         for p in ['app.py', 'node_modules/x', 'web/.venv/y', 'src/a.py', 'src/.DS_Store', 'target/b', '.pi-run-src']:
@@ -400,7 +430,7 @@ def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
     name = option(args, '--name')
     if cmd == 'check':
-        check()
+        sys.exit(0 if check() else 1)
     elif cmd == 'deploy' and args:
         deploy(args[0], name)
     elif cmd == 'logs' and args:
