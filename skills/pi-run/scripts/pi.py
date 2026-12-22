@@ -1,7 +1,7 @@
 """Raspberry Pi helper for the pi-run skill (Python stdlib only).
 
   pi.py check            ONLINE <ip> | OFFLINE <reason>; finds the Pi via mDNS and fixes ~/.ssh/config if its IP changed
-  pi.py deploy <dir>     copy <dir> (or ~/pi-apps/<dir>) to ~/apps/<name> on the Pi, then docker compose up -d --build
+  pi.py deploy <dir>     sync <dir> (or ~/pi-apps/<dir>) to ~/apps/<name> on the Pi, then docker compose up -d --build
   pi.py logs <name> [n]  last n log lines (default 50)
   pi.py stop <name>      docker compose down
   pi.py ps               running containers and their ports
@@ -13,13 +13,14 @@ Settings (environment variables):
   PI_RUN_APPS       local folder that holds your projects    (default: ~/pi-apps)
   PI_RUN_NO_UPDATE  set to 1 to turn off the daily auto-update of npm installs
 """
-import io, os, pathlib, re, shutil, socket, struct, subprocess, sys, tarfile, time
+import base64, hashlib, io, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, tarfile, tempfile, time
 
 HOST = os.environ.get('PI_RUN_HOST', 'pi')
 MDNS_NAME = os.environ.get('PI_RUN_MDNS', 'raspberrypi.local')  # some DNS filters hijack .local, so we ask mDNS directly
 APPS = pathlib.Path(os.environ.get('PI_RUN_APPS', '~/pi-apps')).expanduser()
 SSH_CONFIG = pathlib.Path.home() / '.ssh' / 'config'
-SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git'}  # host-built or useless on the ARM Pi
+SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git', 'target', '.next', '.nuxt', '.cache', '.pytest_cache',
+        '.mypy_cache', '.ruff_cache', '.tox', '.gradle', '.idea', '.DS_Store'}  # host-built, caches or useless on the Pi
 COMPOSE = ('compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml')
 HOST_RE = re.compile(rf'(^Host {re.escape(HOST)}\s*$.*?^\s*HostName\s+)(\S+)', re.M | re.S)
 SKILL_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -27,8 +28,14 @@ PACKAGE = 'pi-run-skill'
 UPDATE_EVERY = 24 * 3600  # seconds between registry checks
 
 
+def ssh_argv(cmd):
+    # PI_RUN_SSH replaces "ssh <host>" for tests only, e.g. PI_RUN_SSH="wsl -e bash -c" runs the Pi side in WSL
+    pre = os.environ.get('PI_RUN_SSH')
+    return (shlex.split(pre) if pre else ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', HOST]) + [cmd]
+
+
 def ssh(cmd, **kw):
-    return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', HOST, cmd], **kw)
+    return subprocess.run(ssh_argv(cmd), **kw)
 
 
 def die(msg):
@@ -150,15 +157,164 @@ def app_name(name):
     return name
 
 
-def skip(ti):
-    return None if SKIP & set(pathlib.PurePosixPath(ti.name).parts) else ti
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
 
 
-def pack(src):
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode='w') as t:
-        t.add(src, arcname='.', filter=skip)
-    return buf.getvalue()
+def scan(src):
+    """{posix path relative to src: sha256} of the files deploy sends."""
+    files = {}
+    for root, dirs, names in os.walk(src):  # shortcut: symlinked folders are not followed; follow them if a project needs it
+        dirs[:] = [d for d in dirs if d not in SKIP]
+        for n in names:
+            full = os.path.join(root, n)
+            if n not in SKIP and not n.startswith('.pi-run-') and os.path.isfile(full):
+                files[os.path.relpath(full, src).replace(os.sep, '/')] = sha256(full)
+    return files
+
+
+def plan(local, manifest, remote):
+    """Decide a sync from {path: sha256} maps: this computer, the last deploy, the Pi now.
+
+    Returns (send, delete, skipped, new manifest). A file on the Pi is replaced or deleted
+    only if it is still what the last deploy sent, so data the app wrote is never lost."""
+    send, delete, skipped, new = [], [], [], {}
+    for p, h in local.items():
+        r = remote.get(p)
+        if r != h and r is not None and r != manifest.get(p):
+            skipped.append(p)  # changed on the Pi (or there before PiRun managed it)
+            continue
+        if r != h:
+            send.append(p)
+        new[p] = h
+    for p, h in manifest.items():
+        if p not in local and p in remote:
+            (delete if remote[p] == h else skipped).append(p)
+    return send, delete, skipped, new
+
+
+# Runs on the Pi with its python3. `state` prints the last manifest and the current hashes of the
+# given paths; `sync` reads a tar (a .pi-run-plan JSON first, then files), deletes, writes, saves the manifest.
+REMOTE = r'''
+import hashlib, json, os, shutil, sys, tarfile
+mode, app = sys.argv[2], os.path.expanduser('~/apps/' + sys.argv[3])
+MANIFEST = os.path.join(app, '.pi-run-manifest')
+
+def digest(p):
+    h = hashlib.sha256()
+    try:
+        with open(os.path.join(app, p), 'rb') as f:
+            for block in iter(lambda: f.read(1 << 20), b''):
+                h.update(block)
+    except OSError:  # missing, a folder or unreadable
+        return None
+    return h.hexdigest()
+
+def safe(p):
+    return p and not p.startswith('/') and '..' not in p.split('/')
+
+old = {}
+if os.path.exists(MANIFEST):
+    with open(MANIFEST) as f:
+        old = json.load(f)
+if mode == 'state':
+    hashes = {}
+    for p in set(json.load(sys.stdin)) | set(old):
+        h = digest(p)
+        if h:
+            hashes[p] = h
+    json.dump({'manifest': old, 'remote': hashes}, sys.stdout)
+    sys.exit()
+
+def failed(p, e):
+    why = 'no permission: a container may have created that folder as root' if isinstance(e, PermissionError) else e
+    print('SKIPPED %s (cannot write on the Pi: %s)' % (p, why))
+    new.pop(p, None)
+    if p in old:
+        new[p] = old[p]
+
+os.makedirs(app, exist_ok=True)
+with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as t:
+    for m in t:
+        if m.name == '.pi-run-plan':  # always the first member
+            plan = json.load(t.extractfile(m))
+            new = plan['manifest']
+            for p in plan['delete']:
+                if not safe(p) or digest(p) != old.get(p):
+                    continue  # changed since the plan was made: keep it
+                try:
+                    os.remove(os.path.join(app, p))
+                except OSError as e:
+                    failed(p, e)
+                    continue
+                d = os.path.dirname(p)
+                while d:  # drop folders the delete left empty
+                    try:
+                        os.rmdir(os.path.join(app, d))
+                    except OSError:
+                        break
+                    d = os.path.dirname(d)
+        elif m.isfile() and safe(m.name):
+            dest = os.path.join(app, m.name)
+            tmp = dest + '.pi-run-tmp'
+            try:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with open(tmp, 'wb') as f:
+                    shutil.copyfileobj(t.extractfile(m), f)
+                os.chmod(tmp, m.mode & 0o777)
+                os.replace(tmp, dest)  # atomic, so a running app never reads half a file
+            except OSError as e:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                failed(m.name, e)
+with open(MANIFEST + '.pi-run-tmp', 'w') as f:
+    json.dump(new, f)
+os.replace(MANIFEST + '.pi-run-tmp', MANIFEST)
+'''
+
+
+def remote_py(mode, name):
+    """Shell command that runs REMOTE on the Pi; base64 keeps it clear of shell quoting."""
+    code = base64.b64encode(REMOTE.encode()).decode()
+    return f"python3 -c 'import base64,sys; exec(base64.b64decode(sys.argv[1]))' {code} {mode} {name}"
+
+
+def sync(src, name):
+    """Send what changed in src to ~/apps/<name>; returns True if any file on the Pi changed."""
+    local = scan(src)
+    r = ssh(remote_py('state', name), input=json.dumps(list(local)), capture_output=True, text=True)
+    if r.returncode:
+        die(f'cannot read ~/apps/{name} on the Pi: {(r.stderr.strip().splitlines() or ["ssh failed"])[-1]}')
+    state = json.loads(r.stdout)
+    send, delete, skipped, new = plan(local, state['manifest'], state['remote'])
+    for p in skipped:
+        print(f'SKIPPED {p} (changed on the Pi)')
+    print(f'SYNC {len(send)} to send, {len(delete)} to delete, {len(local) - len(send) - len(skipped)} unchanged', flush=True)
+    if not send and not delete and new == state['manifest']:
+        return False
+    proc = subprocess.Popen(ssh_argv(remote_py('sync', name)), stdin=subprocess.PIPE)
+    try:
+        with tarfile.open(fileobj=proc.stdin, mode='w|') as t:  # streamed: big files never sit in memory
+            body = json.dumps({'manifest': new, 'delete': delete}).encode()
+            ti = tarfile.TarInfo('.pi-run-plan')
+            ti.size = len(body)
+            t.addfile(ti, io.BytesIO(body))
+            for p in send:
+                with open(src / p, 'rb') as f:
+                    ti = tarfile.TarInfo(p)
+                    st = os.fstat(f.fileno())
+                    ti.size, ti.mode = st.st_size, st.st_mode & 0o777
+                    t.addfile(ti, f)
+        proc.stdin.close()
+    except OSError:
+        pass  # the Pi side stopped reading; its exit code below says why
+    if proc.wait():
+        die(f'sync to ~/apps/{name} failed')
+    return True
 
 
 def deploy(arg):
@@ -169,11 +325,9 @@ def deploy(arg):
     if not any((src / f).exists() for f in COMPOSE):
         die(f'no compose.yaml in {src}')
     name = app_name(src.name)
-    # shortcut: extracts over the old copy (keeps data files, but files deleted locally stay on the Pi); add rsync if that matters.
-    remote = (f'set -e; mkdir -p ~/apps/{name}; tar -xf - -C ~/apps/{name}; cd ~/apps/{name}; '
-              # --force-recreate: apps that mount their code (no image change) must restart to pick up edits
-              'docker compose up -d --build --force-recreate --remove-orphans; docker compose ps')
-    sys.exit(ssh(remote, input=pack(src)).returncode)
+    sync(src, name)
+    # --force-recreate: apps that mount their code (no image change) must restart to pick up edits
+    sys.exit(ssh(f'cd ~/apps/{name} && docker compose up -d --build --force-recreate --remove-orphans && docker compose ps').returncode)
 
 
 def selftest():
@@ -189,9 +343,23 @@ def selftest():
     cfg = 'Host other\n  HostName 10.0.0.1\n\nHost pi\n  HostName 10.0.0.1\n  User pi\n'
     want = 'Host other\n  HostName 10.0.0.1\n\nHost pi\n  HostName 10.0.0.9\n  User pi\n'
     assert HOST_RE.sub(lambda m: m.group(1) + '10.0.0.9', cfg, count=1) == want
-    # the tar filter drops excluded folders at any depth
-    names = [n for n in ['.', './app.py', './node_modules/x', './web/.venv/y', './src/a.py'] if skip(tarfile.TarInfo(n))]
-    assert names == ['.', './app.py', './src/a.py'], names
+    # scan skips excluded folders at any depth and excluded files
+    with tempfile.TemporaryDirectory() as d:
+        for p in ['app.py', 'node_modules/x', 'web/.venv/y', 'src/a.py', 'src/.DS_Store', 'target/b', '.pi-run-src']:
+            os.makedirs(os.path.dirname(os.path.join(d, p)), exist_ok=True)
+            pathlib.Path(d, p).write_text(p)
+        assert sorted(scan(d)) == ['app.py', 'src/a.py'], scan(d)
+        assert scan(d)['app.py'] == hashlib.sha256(b'app.py').hexdigest()
+    # sync decisions: L = local now, M = what the last deploy sent, R = on the Pi now
+    local = {'same': 'A', 'edited': 'B2', 'new': 'C', 'data.db': 'D1', 'gone-on-pi': 'E', 'legacy': 'F2'}
+    manifest = {'same': 'A', 'edited': 'B1', 'data.db': 'D1', 'gone-on-pi': 'E', 'deleted': 'G', 'deleted-but-used': 'H'}
+    remote = {'same': 'A', 'edited': 'B1', 'data.db': 'D2', 'legacy': 'F1', 'deleted': 'G', 'deleted-but-used': 'H2'}
+    send, delete, skipped, new = plan(local, manifest, remote)
+    assert sorted(send) == ['edited', 'gone-on-pi', 'new'], send
+    assert delete == ['deleted'], delete
+    assert sorted(skipped) == ['data.db', 'deleted-but-used', 'legacy'], skipped
+    assert new == {'same': 'A', 'edited': 'B2', 'new': 'C', 'gone-on-pi': 'E'}, new
+    assert plan(local, new, dict(new, **{'data.db': 'D2', 'legacy': 'F1'}))[:2] == ([], [])  # redeploy sends nothing
     assert app_name('demo-web') == 'demo-web'
     # version comparison for auto-update
     assert newer('1.10.0', '1.9.3') and newer('2.0.0', '1.99.99')
