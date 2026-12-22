@@ -211,8 +211,16 @@ def scan(src):
         for n in names:
             full = os.path.join(root, n)
             if n not in SKIP and not n.startswith('.pi-run-') and os.path.isfile(full):
-                files[os.path.relpath(full, src).replace(os.sep, '/')] = sha256(full)
+                rel = os.path.relpath(full, src).replace(os.sep, '/')
+                files[rel] = sha256(full)
+                if n.endswith('.sh') and b'\r\n' in pathlib.Path(full).read_bytes():
+                    print(f'WARNING {rel} has Windows (CRLF) line endings: on the Pi it fails with "bad interpreter"; save it with LF')
     return files
+
+
+def exec_mode(path, head):
+    """Unix mode for a file sent from Windows, which has no exec bit: scripts get 0o755."""
+    return 0o755 if path.endswith('.sh') or head == b'#!' else 0o644
 
 
 def plan(local, manifest, remote):
@@ -354,7 +362,9 @@ def sync(src, name):
                 with open(src / p, 'rb') as f:
                     ti = tarfile.TarInfo(p)
                     st = os.fstat(f.fileno())
-                    ti.size, ti.mode = st.st_size, st.st_mode & 0o777
+                    ti.size = st.st_size
+                    ti.mode = exec_mode(p, f.read(2)) if os.name == 'nt' else st.st_mode & 0o777
+                    f.seek(0)
                     t.addfile(ti, f)
         proc.stdin.close()
     except OSError:
@@ -402,6 +412,7 @@ def selftest():
             pathlib.Path(d, p).write_text(p)
         assert sorted(scan(d)) == ['app.py', 'src/a.py'], scan(d)
         assert scan(d)['app.py'] == hashlib.sha256(b'app.py').hexdigest()
+    assert exec_mode('run.sh', b'ec') == exec_mode('bin/tool', b'#!') == 0o755 and exec_mode('app.py', b'im') == 0o644
     # sync decisions: L = local now, M = what the last deploy sent, R = on the Pi now
     local = {'same': 'A', 'edited': 'B2', 'new': 'C', 'data.db': 'D1', 'gone-on-pi': 'E', 'legacy': 'F2'}
     manifest = {'same': 'A', 'edited': 'B1', 'data.db': 'D1', 'gone-on-pi': 'E', 'deleted': 'G', 'deleted-but-used': 'H'}
