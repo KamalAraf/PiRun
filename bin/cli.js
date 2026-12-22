@@ -33,10 +33,10 @@ uninstall  removes the skill from every assistant
 
 Docs: https://github.com/KamalAraf/PiRun`;
 
-/** A Python 3 command that works here, e.g. "python3" or "python". */
+/** A Python 3 command that works here as [program, ...args], e.g. ["python3"] or ["py", "-3"] (Windows launcher). */
 function findPython() {
-  for (const cmd of ['python3', 'python']) {
-    const r = spawnSync(cmd, ['--version'], { encoding: 'utf8' });
+  for (const cmd of [['python3'], ['python'], ['py', '-3']]) {
+    const r = spawnSync(cmd[0], [...cmd.slice(1), '--version'], { encoding: 'utf8' });
     if (r.status === 0 && /Python 3/.test(r.stdout + r.stderr)) return cmd;
   }
   return null;
@@ -47,7 +47,7 @@ function render(skillMd, skillDir, python) {
   let script = path.join(skillDir, 'scripts', 'pi.py').split(path.sep).join('/');
   if (/\s/.test(script)) script = `"${script}"`;
   return skillMd
-    .replace('python3 -I <SKILL_DIR>/scripts/pi.py', `${python} -I ${script}`)
+    .replace('python3 -I <SKILL_DIR>/scripts/pi.py', `${python.join(' ')} -I ${script}`)
     .replace(/^`<SKILL_DIR>` is the folder.*\n\n?/m, '');
 }
 
@@ -73,7 +73,7 @@ function clear(dest) {
   else throw new Error(`${dest} exists and is not a pi-run skill: move it away first`);
 }
 
-function installTo(skillsDir, { link = false, python = 'python3' } = {}) {
+function installTo(skillsDir, { link = false, python = ['python3'] } = {}) {
   const dest = path.join(skillsDir, 'pi-run');
   fs.mkdirSync(skillsDir, { recursive: true });
   clear(dest);
@@ -127,9 +127,14 @@ function main(argv) {
     return 0;
   }
 
+  const link = flags.includes('--link');
+  if (link && __dirname.split(path.sep).includes('_npx')) {
+    console.error('--link needs a clone of the repository: npx runs from a cache folder that npm deletes');
+    return 1;
+  }
   const python = findPython();
   if (!python) {
-    console.error('Python 3 is required (python3 or python on PATH): https://www.python.org/downloads/');
+    console.error('Python 3 is required (python3, python or py -3 on PATH): https://www.python.org/downloads/');
     return 1;
   }
   let targets;
@@ -147,10 +152,9 @@ function main(argv) {
       : [['~/.agents (no assistant detected)', FALLBACK]];
   }
 
-  const link = flags.includes('--link');
   for (const [label, dir] of targets) console.log(`${label}: ${installTo(dir, { link, python })}`);
 
-  const test = spawnSync(python, ['-I', path.join(SRC, 'scripts', 'pi.py'), 'selftest'], { encoding: 'utf8' });
+  const test = spawnSync(python[0], [...python.slice(1), '-I', path.join(SRC, 'scripts', 'pi.py'), 'selftest'], { encoding: 'utf8' });
   if (test.status !== 0) {
     console.error(`pi.py selftest failed:\n${test.stdout}${test.stderr}`);
     return 1;

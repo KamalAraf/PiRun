@@ -37,6 +37,8 @@ npx pi-run-skill install
 
 The installer copies the skill into every assistant it finds on your computer. Pick assistants yourself with `--claude`, `--copilot` or `--opencode`. To remove the skill, run `npx pi-run-skill uninstall`.
 
+Don't install both the Claude Code plugin and the npm copy for Claude Code: you would get the skill twice. With the plugin, use `npx pi-run-skill install --copilot --opencode` for the other assistants.
+
 **Updates are automatic.** Once a day, when the skill checks the Pi, it asks npm for a newer version and installs it, and your assistant tells you. To update right away, run `npx pi-run-skill update`. To turn automatic updates off, set `PI_RUN_NO_UPDATE=1`.
 
 | Assistant | Skill folder |
