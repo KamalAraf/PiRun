@@ -71,6 +71,8 @@ The skill needs two things.
 sudo apt-get install -y docker.io docker-compose && sudo usermod -aG docker $USER
 ```
 
+`docker compose version` must work (Compose v2). If it doesn't, install Docker from Docker's own repository instead: `curl -fsSL https://get.docker.com | sh`. The Pi also needs `python3`, which Raspberry Pi OS includes.
+
 **2. An SSH alias named `pi` that logs in with a key.** Put it in `~/.ssh/config`:
 
 ```
@@ -99,22 +101,27 @@ The skill is one instruction file and one helper script that uses only the Pytho
 ```
 skills/pi-run/
 ├── SKILL.md         the steps the assistant follows
-└── scripts/pi.py    check, deploy, logs, stop, ps
+└── scripts/pi.py    check, deploy, status, logs, stop, rm, exec, ps
 ```
 
-- **Finding the Pi.** `pi.py check` runs `ssh pi` and confirms Docker is up. If that fails, it looks up `raspberrypi.local` over mDNS. It sends that query itself, because some routers and DNS filters break `.local` names. If the Pi has a new IP, it rewrites the alias's `HostName` in `~/.ssh/config`.
-- **Deploying.** `pi.py deploy <dir>` streams the project over SSH to `~/apps/<name>` on the Pi and runs `docker compose up -d --build --force-recreate`. It skips `node_modules`, `.venv`, `__pycache__` and `.git`: they are built for your computer, not for the Pi's ARM processor, or not needed.
-- **Verifying.** Before it calls the job done, the assistant requests the published port with curl, or reads the logs for bots and jobs.
+- **Finding the Pi.** `pi.py check` runs `ssh pi` and confirms that Docker and Docker Compose v2 work. If that fails, it looks up `raspberrypi.local` over mDNS. It sends that query itself, because some routers and DNS filters break `.local` names. If the Pi has a new IP, it rewrites the alias's `HostName` in `~/.ssh/config`, and touches no other host.
+- **Deploying.** `pi.py deploy <dir>` syncs the project over SSH to `~/apps/<name>` on the Pi and runs `docker compose up -d --build`. The app name is the folder name in lowercase; `--name` picks another one. The Pi keeps a list of the files the last deploy sent, so a deploy sends only new and changed files and deletes only files it sent before that you deleted locally. A file that changed on the Pi since, such as a database the app writes, is never replaced or deleted: deploy prints `SKIPPED <path> (changed on the Pi)`. It skips `node_modules`, `.venv`, `.git`, build output (`target`, `.next`) and caches: they are built for your computer, not for the Pi's ARM processor, or not needed.
+- **Verifying.** After `up`, deploy waits up to 60 seconds for each published port to answer and prints `URL http://<pi-ip>:<port>`. For bots and jobs the assistant reads the logs.
 
 You can run the script yourself. Use `python` instead of `python3` on Windows.
 
 ```sh
 python3 -I ~/.claude/skills/pi-run/scripts/pi.py check              # ONLINE <ip> | OFFLINE <reason>
 python3 -I ~/.claude/skills/pi-run/scripts/pi.py deploy my-site     # a folder in ~/pi-apps, or any path
+python3 -I ~/.claude/skills/pi-run/scripts/pi.py status my-site     # state, restarts, URLs
 python3 -I ~/.claude/skills/pi-run/scripts/pi.py logs my-site 100
-python3 -I ~/.claude/skills/pi-run/scripts/pi.py stop my-site
-python3 -I ~/.claude/skills/pi-run/scripts/pi.py ps
+python3 -I ~/.claude/skills/pi-run/scripts/pi.py exec my-site web -- ls /app
+python3 -I ~/.claude/skills/pi-run/scripts/pi.py stop my-site       # docker compose down
+python3 -I ~/.claude/skills/pi-run/scripts/pi.py rm my-site          # also deletes ~/apps/my-site; --volumes drops its volumes
+python3 -I ~/.claude/skills/pi-run/scripts/pi.py ps                 # PiRun apps and the ports in use
 ```
+
+Add `--host <alias>` to any command to use another Pi than `PI_RUN_HOST`.
 
 To try it right away, deploy [`examples/hello-web`](examples/hello-web) and open `http://<pi-ip>:8080`.
 
@@ -132,7 +139,8 @@ All settings are optional environment variables.
 ## Limits
 
 - Deployed apps are reachable only from the same network, at `http://<pi-ip>:<port>`.
-- Each deploy extracts over the previous copy. Files the app writes in its folder survive, but files you delete locally stay on the Pi until you remove them.
+- An app folder on the Pi belongs to the local folder that first deployed it. Deploying the same name from another folder or computer is refused: pass `--name`, or remove the app with `pi.py rm`.
+- If a container created a folder as root, deploy cannot write into it and says so; the rest of the deploy goes on.
 - The Pi is slower than a modern computer. Its value is that it is always on, uses little power and keeps experiments away from your own machine.
 
 ## License

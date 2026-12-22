@@ -1,7 +1,7 @@
 {
   "name": "pi-run",
   "displayName": "PiRun",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Runs and tests the web apps, bots and servers your assistant builds on your Raspberry Pi with Docker Compose, instead of on your computer",
   "author": { "name": "KamalAraf", "url": "https://github.com/KamalAraf" },
   "homepage": "https://github.com/KamalAraf/PiRun",

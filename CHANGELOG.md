@@ -2,6 +2,35 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-22
+
+### Added
+
+- `pi.py status <name>` (state, restarts and URLs), `pi.py rm <name> [--volumes]` (remove the app and its folder) and `pi.py exec <name> <service> -- <cmd...>`.
+- `--host <alias>` on every command, to use another Pi than `PI_RUN_HOST`.
+- `deploy --name <name>` picks the app name.
+- After `up`, deploy waits up to 60 seconds for each published port to answer and prints `URL http://<ip>:<port>`, or names the port that never answered.
+- The installer finds Python through the Windows `py -3` launcher too.
+
+### Changed
+
+- Deploy syncs instead of copying everything: it sends only new and changed files, deletes files that you deleted locally, and never replaces or deletes a file that changed on the Pi since the last deploy (`SKIPPED <path> (changed on the Pi)`). The first deploy after upgrading also skips files that already differ on the Pi.
+- App names are the folder name in lowercase ASCII, and an app folder on the Pi belongs to the local folder that first deployed it.
+- `--force-recreate` is used only when the deploy changed files, so an unchanged redeploy restarts nothing.
+- `ps` lists only PiRun apps, plus the ports that other containers hold.
+- `check` prints its result before the daily update, which now gives up after about 20 seconds with `UPDATE AVAILABLE`.
+- `check` requires Docker Compose v2 and ends `OFFLINE` with the reason from ssh or Docker.
+- Build output and caches (`target`, `.next`, `.nuxt`, `.cache`, `.pytest_cache`, `.gradle`, `.idea`…) are no longer sent.
+- The skill tells the assistant more Compose rules (one-shot jobs, service names, volumes, `.env`) and when not to use the Pi.
+
+### Fixed
+
+- A deploy replaced data written on the Pi (a database, uploads) with the local copy, and files deleted locally stayed on the Pi.
+- A folder that a container created as root made the deploy fail.
+- Scripts deployed from Windows lost their exec bit; a `*.sh` with CRLF line endings now gets a warning.
+- `check` could rewrite the `HostName` of another host in `~/.ssh/config`, and missed `Host` blocks written as `host pi other`, `Host=pi` or `HostName=x`.
+- `npx pi-run-skill install --link` from npx linked to npm's cache folder; it now asks for a clone.
+
 ## [1.1.2] - 2026-12-20
 
 ### Added
@@ -37,6 +66,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `PI_RUN_HOST`, `PI_RUN_MDNS` and `PI_RUN_APPS` settings.
 - `hello-web` example and first-boot templates for flashing a Pi.
 
+[1.2.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.2.0
 [1.1.2]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.2
 [1.1.1]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.1
 [1.1.0]: https://github.com/KamalAraf/PiRun/releases/tag/v1.1.0
