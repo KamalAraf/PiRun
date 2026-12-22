@@ -1,7 +1,9 @@
 """Raspberry Pi helper for the pi-run skill (Python stdlib only).
 
   pi.py check            ONLINE <ip> | OFFLINE <reason>; finds the Pi via mDNS and fixes ~/.ssh/config if its IP changed
-  pi.py deploy <dir>     sync <dir> (or ~/pi-apps/<dir>) to ~/apps/<name> on the Pi, then docker compose up -d --build
+  pi.py deploy <dir> [--name <name>]
+                         sync <dir> (or ~/pi-apps/<dir>) to ~/apps/<name> on the Pi, then docker compose up -d --build;
+                         <name> defaults to the folder name in lowercase
   pi.py logs <name> [n]  last n log lines (default 50)
   pi.py stop <name>      docker compose down
   pi.py ps               running containers and their ports
@@ -152,9 +154,11 @@ def check():
 # ---- deploy / manage -------------------------------------------------------
 
 def app_name(name):
-    if not re.fullmatch(r'[\w-]+', name):
-        die(f'app name must be letters, digits, - or _ (got {name!r})')
-    return name
+    """Folder and Compose project name: lowercase ASCII letters, digits, - and _."""
+    slug = re.sub(r'[^a-z0-9_-]+', '-', name.lower()).strip('-_')
+    if not slug:
+        die(f'cannot make an app name from {name!r}: pass --name <name>')
+    return slug
 
 
 def sha256(path):
@@ -197,12 +201,12 @@ def plan(local, manifest, remote):
     return send, delete, skipped, new
 
 
-# Runs on the Pi with its python3. `state` prints the last manifest and the current hashes of the
-# given paths; `sync` reads a tar (a .pi-run-plan JSON first, then files), deletes, writes, saves the manifest.
+# Runs on the Pi with its python3. `state` prints the source folder, the last manifest and the current hashes
+# of the given paths; `sync` reads a tar (a .pi-run-plan JSON first, then files), deletes, writes, saves the manifest.
 REMOTE = r'''
 import hashlib, json, os, shutil, sys, tarfile
 mode, app = sys.argv[2], os.path.expanduser('~/apps/' + sys.argv[3])
-MANIFEST = os.path.join(app, '.pi-run-manifest')
+MANIFEST, SRC = os.path.join(app, '.pi-run-manifest'), os.path.join(app, '.pi-run-src')
 
 def digest(p):
     h = hashlib.sha256()
@@ -227,7 +231,11 @@ if mode == 'state':
         h = digest(p)
         if h:
             hashes[p] = h
-    json.dump({'manifest': old, 'remote': hashes}, sys.stdout)
+    src = None
+    if os.path.exists(SRC):
+        with open(SRC) as f:
+            src = f.read()
+    json.dump({'src': src, 'manifest': old, 'remote': hashes}, sys.stdout)
     sys.exit()
 
 def failed(p, e):
@@ -243,6 +251,9 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as t:
         if m.name == '.pi-run-plan':  # always the first member
             plan = json.load(t.extractfile(m))
             new = plan['manifest']
+            if not os.path.exists(SRC):
+                with open(SRC, 'w') as f:
+                    f.write(plan['src'])
             for p in plan['delete']:
                 if not safe(p) or digest(p) != old.get(p):
                     continue  # changed since the plan was made: keep it
@@ -290,16 +301,18 @@ def sync(src, name):
     if r.returncode:
         die(f'cannot read ~/apps/{name} on the Pi: {(r.stderr.strip().splitlines() or ["ssh failed"])[-1]}')
     state = json.loads(r.stdout)
+    if state['src'] and os.path.normcase(state['src']) != os.path.normcase(str(src)):
+        die(f'{name} belongs to {state["src"]}; pass --name')
     send, delete, skipped, new = plan(local, state['manifest'], state['remote'])
     for p in skipped:
         print(f'SKIPPED {p} (changed on the Pi)')
     print(f'SYNC {len(send)} to send, {len(delete)} to delete, {len(local) - len(send) - len(skipped)} unchanged', flush=True)
-    if not send and not delete and new == state['manifest']:
+    if not send and not delete and new == state['manifest'] and state['src']:
         return False
     proc = subprocess.Popen(ssh_argv(remote_py('sync', name)), stdin=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=proc.stdin, mode='w|') as t:  # streamed: big files never sit in memory
-            body = json.dumps({'manifest': new, 'delete': delete}).encode()
+            body = json.dumps({'manifest': new, 'delete': delete, 'src': str(src)}).encode()
             ti = tarfile.TarInfo('.pi-run-plan')
             ti.size = len(body)
             t.addfile(ti, io.BytesIO(body))
@@ -317,14 +330,14 @@ def sync(src, name):
     return True
 
 
-def deploy(arg):
+def deploy(arg, name=None):
     src = pathlib.Path(arg)
     src = (src if src.is_dir() else APPS / arg).resolve()
     if not src.is_dir():
         die(f'{src} not found')
     if not any((src / f).exists() for f in COMPOSE):
         die(f'no compose.yaml in {src}')
-    name = app_name(src.name)
+    name = app_name(name or src.name)
     sync(src, name)
     # --force-recreate: apps that mount their code (no image change) must restart to pick up edits
     sys.exit(ssh(f'cd ~/apps/{name} && docker compose up -d --build --force-recreate --remove-orphans && docker compose ps').returncode)
@@ -360,7 +373,10 @@ def selftest():
     assert sorted(skipped) == ['data.db', 'deleted-but-used', 'legacy'], skipped
     assert new == {'same': 'A', 'edited': 'B2', 'new': 'C', 'gone-on-pi': 'E'}, new
     assert plan(local, new, dict(new, **{'data.db': 'D2', 'legacy': 'F1'}))[:2] == ([], [])  # redeploy sends nothing
-    assert app_name('demo-web') == 'demo-web'
+    assert app_name('demo-web') == 'demo-web' and app_name('My Site (v2)') == 'my-site-v2'
+    assert app_name('_Café__Bot.') == 'caf-__bot' and app_name('../x') == 'x'
+    args = ['a', '--name', 'n', 'b']
+    assert option(args, '--name') == 'n' and args == ['a', 'b'] and option(args, '--name') is None
     # version comparison for auto-update
     assert newer('1.10.0', '1.9.3') and newer('2.0.0', '1.99.99')
     assert not newer('1.0.0', '1.0.0') and not newer('1.0.0', '1.1.0')
@@ -368,12 +384,25 @@ def selftest():
     print('selftest ok')
 
 
+def option(args, flag):
+    """Remove `flag value` from args and return value (None if flag is absent)."""
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    if i + 1 == len(args):
+        die(f'{flag} needs a value')
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
 def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
+    name = option(args, '--name')
     if cmd == 'check':
         check()
     elif cmd == 'deploy' and args:
-        deploy(args[0])
+        deploy(args[0], name)
     elif cmd == 'logs' and args:
         n = int(args[1]) if len(args) > 1 else 50
         sys.exit(ssh(f'cd ~/apps/{app_name(args[0])} && docker compose logs --tail {n}').returncode)
