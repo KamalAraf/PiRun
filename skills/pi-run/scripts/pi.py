@@ -15,7 +15,7 @@ Settings (environment variables):
   PI_RUN_APPS       local folder that holds your projects    (default: ~/pi-apps)
   PI_RUN_NO_UPDATE  set to 1 to turn off the daily auto-update of npm installs
 """
-import base64, hashlib, io, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, tarfile, tempfile, time
+import base64, hashlib, io, json, os, pathlib, re, shlex, shutil, socket, struct, subprocess, sys, tarfile, tempfile, time, urllib.request
 
 HOST = os.environ.get('PI_RUN_HOST', 'pi')
 MDNS_NAME = os.environ.get('PI_RUN_MDNS', 'raspberrypi.local')  # some DNS filters hijack .local, so we ask mDNS directly
@@ -129,7 +129,7 @@ def newer(latest, current):
 
 
 def maybe_update():
-    """Once a day, update an npm install of the skill to the latest version on npm."""
+    """Once a day, update an npm install of the skill to the latest version on npm, in about 20 s at most."""
     marker = SKILL_DIR / '.npm-install'  # written by `npx pi-run-skill install`; links and zip installs have none
     stamp = SKILL_DIR / '.last-update-check'
     if os.environ.get('PI_RUN_NO_UPDATE') or not marker.exists():
@@ -137,23 +137,32 @@ def maybe_update():
     if stamp.exists() and time.time() - stamp.stat().st_mtime < UPDATE_EVERY:
         return
     stamp.touch()
-    npm, npx = shutil.which('npm'), shutil.which('npx')
-    if not (npm and npx):
+    npx = shutil.which('npx')
+    if not npx:
         return
+    deadline = time.time() + 20
     try:
-        latest = subprocess.run([npm, 'view', PACKAGE, 'version'], capture_output=True, text=True, timeout=15).stdout.strip()
-        current = marker.read_text().strip()
-        if not newer(latest, current):
-            return
-        ok = subprocess.run([npx, '-y', f'{PACKAGE}@{latest}', 'update'], capture_output=True, text=True, timeout=180).returncode == 0
+        with urllib.request.urlopen(f'https://registry.npmjs.org/{PACKAGE}/latest', timeout=5) as r:
+            latest = json.load(r)['version']
+    except (OSError, ValueError, KeyError):
+        return  # offline: try again tomorrow
+    current = marker.read_text().strip()
+    if not newer(latest, current):
+        return
+    try:  # no pipes: on Windows, waiting for a killed npx's pipes would hang on its node child
+        ok = subprocess.run([npx, '-y', f'{PACKAGE}@{latest}', 'update'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=max(1, deadline - time.time())).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
-        return  # offline or npm broken: try again tomorrow
+        ok = False
+    try:
+        stamp.touch()  # the update replaces the skill folder, stamp included
+    except OSError:
+        pass
     print(f'UPDATED pi-run {current} -> {latest}' if ok else f'UPDATE AVAILABLE pi-run {latest}: run "npx {PACKAGE} update"')
 
 
 def check():
     """Print ONLINE <address> or OFFLINE <reason>; True if online."""
-    maybe_update()
     why, old = probe(), address()
     if not why:
         print('ONLINE', old)
@@ -430,7 +439,10 @@ def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
     name = option(args, '--name')
     if cmd == 'check':
-        sys.exit(0 if check() else 1)
+        online = check()
+        sys.stdout.flush()  # the result first: the update must never hold it back
+        maybe_update()
+        sys.exit(0 if online else 1)
     elif cmd == 'deploy' and args:
         deploy(args[0], name)
     elif cmd == 'logs' and args:
